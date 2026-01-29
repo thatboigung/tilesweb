@@ -5,11 +5,13 @@ interface AudioPlayerProps {
   audioBuffer: AudioBuffer | null;
   audioContext: AudioContext;
   onPlayStateChange: (isPlaying: boolean) => void;
+  onAnalyserCreated: (node: AnalyserNode) => void;
 }
 
-export function AudioPlayer({ audioBuffer, audioContext, onPlayStateChange }: AudioPlayerProps) {
+export function AudioPlayer({ audioBuffer, audioContext, onPlayStateChange, onAnalyserCreated }: AudioPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
+  const analyserNodeRef = useRef<AnalyserNode | null>(null);
   const startTimeRef = useRef<number>(0);
   const pauseTimeRef = useRef<number>(0);
 
@@ -26,8 +28,12 @@ export function AudioPlayer({ audioBuffer, audioContext, onPlayStateChange }: Au
     }
 
     const source = audioContext.createBufferSource();
+    const analyser = audioContext.createAnalyser();
+    analyser.fftSize = 2048;
+    
     source.buffer = audioBuffer;
-    source.connect(audioContext.destination);
+    source.connect(analyser);
+    analyser.connect(audioContext.destination);
     
     // Start from where we paused, or 0
     const offset = pauseTimeRef.current % audioBuffer.duration;
@@ -35,14 +41,9 @@ export function AudioPlayer({ audioBuffer, audioContext, onPlayStateChange }: Au
     
     startTimeRef.current = audioContext.currentTime - offset;
     sourceNodeRef.current = source;
+    analyserNodeRef.current = analyser;
+    onAnalyserCreated(analyser);
     
-    source.onended = () => {
-      // Only reset if it finished naturally, not manually stopped
-      // We can't distinguish easily without more state, but this is a simple demo
-      // setIsPlaying(false);
-      // onPlayStateChange(false);
-    };
-
     setIsPlaying(true);
     onPlayStateChange(true);
   };
