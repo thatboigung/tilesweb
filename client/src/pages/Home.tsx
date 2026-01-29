@@ -5,17 +5,21 @@ import { BeatVisualizer } from "@/components/BeatVisualizer";
 import { AnalysisHistory } from "@/components/AnalysisHistory";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { PitchLanes } from "@/components/PitchLanes";
+import { GameCanvas } from "@/components/GameCanvas";
 import { useCreateAnalysis } from "@/hooks/use-analyses";
 import { motion } from "framer-motion";
-import { Mic, Waves, Info, Music2 } from "lucide-react";
+import { Mic, Waves, Info, Music2, Gamepad2, Settings2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { PitchDetector } from "pitchy";
+import { Slider } from "@/components/ui/slider";
+import { Label } from "@/components/ui/label";
 
 export default function Home() {
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [bpm, setBpm] = useState<number | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [sensitivity, setSensitivity] = useState(0.5);
   const [pitchData, setPitchData] = useState<{ frequency: number; note: string; clarity: number } | null>(null);
   const { toast } = useToast();
   const createAnalysis = useCreateAnalysis();
@@ -51,12 +55,15 @@ export default function Home() {
         analyserRef.current.getFloatTimeDomainData(input);
         const [pitch, clarity] = detector.findPitch(input, sampleRate);
         
-        if (clarity > 0.8 && pitch > 0) {
+        // Use sensitivity to filter
+        if (clarity > (1 - sensitivity) && pitch > 0) {
           setPitchData({
             frequency: pitch,
             note: getNoteName(pitch),
             clarity
           });
+        } else {
+          setPitchData(null);
         }
       }
       requestRef.current = requestAnimationFrame(updatePitch);
@@ -66,7 +73,7 @@ export default function Home() {
     return () => {
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [isPlaying, audioContext]);
+  }, [isPlaying, audioContext, sensitivity]);
 
   const handleFileSelected = async (file: File) => {
     setIsAnalyzing(true);
@@ -118,7 +125,7 @@ export default function Home() {
         >
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent/10 border border-accent/20 text-accent text-xs font-mono uppercase tracking-widest mb-6">
             <Mic className="w-3 h-3" />
-            <span>Real-time Pitch & Tempo Analysis</span>
+            <span>Real-time Rhythm Game Engine</span>
           </div>
           
           <h1 className="text-5xl md:text-7xl mb-6 relative inline-block glitch-text" data-text="BEAT DETECTOR">
@@ -126,7 +133,7 @@ export default function Home() {
           </h1>
           
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-            Advanced client-side tempo and pitch extraction. Upload a track to see musical notes mapped to gameplay lanes.
+            Upload your music to generate a dynamic 4-lane rhythm game based on real-time pitch analysis.
           </p>
         </motion.div>
       </header>
@@ -147,23 +154,49 @@ export default function Home() {
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-display text-primary flex items-center gap-2">
                     <Waves className="w-5 h-5" />
-                    Visualizer
+                    Visualizer & Game
                   </h2>
                   <div className="flex gap-2">
                     {bpm && (
                       <span className="text-xs font-mono text-muted-foreground bg-secondary/10 px-2 py-1 rounded text-secondary">
-                        SYNC ACTIVE
+                        TEMPO: {Math.round(bpm)}
                       </span>
                     )}
                     {pitchData && (
                       <span className="text-xs font-mono text-muted-foreground bg-primary/10 px-2 py-1 rounded text-primary">
-                        PITCH DETECTED
+                        {pitchData.note} ({Math.round(pitchData.frequency)}Hz)
                       </span>
                     )}
                   </div>
                 </div>
                 
-                <BeatVisualizer bpm={bpm} isPlaying={isPlaying} />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                   <BeatVisualizer bpm={bpm} isPlaying={isPlaying} />
+                   <div className="space-y-4">
+                      <div className="flex items-center justify-between mb-2">
+                         <div className="flex items-center gap-2 text-muted-foreground">
+                            <Gamepad2 className="w-4 h-4" />
+                            <span className="text-sm font-semibold uppercase tracking-wider">Game Feed</span>
+                         </div>
+                         <div className="flex items-center gap-4 bg-card/50 border border-border p-2 rounded-lg">
+                            <Settings2 className="w-4 h-4 text-muted-foreground" />
+                            <div className="w-24">
+                               <Slider 
+                                 value={[sensitivity]} 
+                                 max={1} 
+                                 step={0.01} 
+                                 onValueChange={([v]) => setSensitivity(v)}
+                               />
+                            </div>
+                         </div>
+                      </div>
+                      <GameCanvas 
+                        frequency={pitchData?.frequency || 0} 
+                        isPlaying={isPlaying} 
+                        sensitivity={sensitivity}
+                      />
+                   </div>
+                </div>
 
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 text-muted-foreground">
@@ -193,28 +226,28 @@ export default function Home() {
             className="rounded-2xl bg-card border border-border p-6 shadow-xl"
           >
             <div className="flex items-center gap-2 mb-4 text-primary">
-              <Info className="w-5 h-5" />
-              <h3 className="font-bold font-display tracking-wide">PITCH & LANES</h3>
+              <Gamepad2 className="w-5 h-5" />
+              <h3 className="font-bold font-display tracking-wide">GAME MECHANICS</h3>
             </div>
             <p className="text-sm text-muted-foreground leading-relaxed mb-4">
-              We now map frequencies to four musical lanes, simulating a rhythm game environment.
+              Tiles spawn in lanes based on the live pitch of the music. Adjust sensitivity to filter out noise and fine-tune tile frequency.
             </p>
             <div className="space-y-3">
               <div className="flex justify-between text-xs font-mono border-b border-border pb-1">
-                <span>Lane 1 (Bass)</span>
-                <span className="text-primary">&lt; 150Hz</span>
+                <span>Lane 1</span>
+                <span className="text-primary">0-250Hz</span>
               </div>
               <div className="flex justify-between text-xs font-mono border-b border-border pb-1">
-                <span>Lane 2 (Mid-Low)</span>
-                <span className="text-primary">150-400Hz</span>
+                <span>Lane 2</span>
+                <span className="text-primary">250-450Hz</span>
               </div>
               <div className="flex justify-between text-xs font-mono border-b border-border pb-1">
-                <span>Lane 3 (Mid-High)</span>
-                <span className="text-primary">400-800Hz</span>
+                <span>Lane 3</span>
+                <span className="text-primary">450-700Hz</span>
               </div>
               <div className="flex justify-between text-xs font-mono border-b border-border pb-1">
-                <span>Lane 4 (Treble)</span>
-                <span className="text-primary">&gt; 800Hz</span>
+                <span>Lane 4</span>
+                <span className="text-primary">&gt; 700Hz</span>
               </div>
             </div>
           </motion.div>
