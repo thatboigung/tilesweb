@@ -5,8 +5,12 @@ import { Label } from "@/components/ui/label";
 interface Tile {
   id: number;
   lane: number;
+  x: number;
   y: number;
+  width: number;
+  height: number;
   speed: number;
+  gradient: CanvasGradient;
 }
 
 interface GameCanvasProps {
@@ -22,18 +26,16 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
   const lastWindowTimeRef = useRef<number>(0);
   const pitchBufferRef = useRef<number[]>([]);
   const nextTileIdRef = useRef<number>(0);
+  const laneCooldownRef = useRef<number[]>([0, 0, 0, 0]);
+  const lastGlobalSpawnRef = useRef<number>(0);
 
-  const getLaneFromPitch = (freq: number) => {
-    if (freq < 250) return 0;
-    if (freq < 450) return 1;
-    if (freq < 700) return 2;
-    return 3;
-  };
+  // Lane is now random (0-3) for each tile
 
   useEffect(() => {
     if (!isPlaying) {
       tilesRef.current = [];
       pitchBufferRef.current = [];
+      laneCooldownRef.current = [0, 0, 0, 0];
       return;
     }
 
@@ -43,10 +45,20 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
     if (!ctx) return;
 
     let animationFrameId: number;
+    const laneCount = 4;
+    const laneWidth = canvas.width / laneCount;
+    const minHeight = 100;
+    const maxHeight = 200;
+    const tileWidth = laneWidth * 0.8;
+    const minSpeed = 5;
+    const maxSpeed = 8;
+    // Anti-stacking: cooldown for all lanes
+    const globalCooldown = 300; // ms
+
 
     const update = () => {
       const now = performance.now();
-      const windowSize = complexity * 1000;
+      const windowSize = 200; // ms, for pitch averaging
 
       // Add current frequency to buffer if it's valid
       if (frequency > 0) {
@@ -57,16 +69,34 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
       if (now - lastWindowTimeRef.current >= windowSize) {
         if (pitchBufferRef.current.length > 0) {
           const avgFreq = pitchBufferRef.current.reduce((a, b) => a + b, 0) / pitchBufferRef.current.length;
-          
-          // Only spawn if above sensitivity threshold (simplified here)
-          if (avgFreq > 0) {
-            const lane = getLaneFromPitch(avgFreq);
-            tilesRef.current.push({
-              id: nextTileIdRef.current++,
-              lane,
-              y: 0,
-              speed: 5,
-            });
+          // Debug check: skip if pitch is 0 or undefined
+          if (avgFreq && avgFreq > 0) {
+            // Pick a random lane (0-3) for each tile
+            const lane = Math.floor(Math.random() * 4);
+            // Anti-stacking: global cooldown for all lanes
+            if (now - lastGlobalSpawnRef.current > globalCooldown) {
+              // Centered in lane
+              const laneX = lane * laneWidth;
+              const x = laneX + (laneWidth - tileWidth) / 2;
+              const height = minHeight + Math.random() * (maxHeight - minHeight);
+              const width = tileWidth;
+              const speed = minSpeed + Math.random() * (maxSpeed - minSpeed);
+              const grad = ctx.createLinearGradient(x, 0, x, height);
+              grad.addColorStop(0, "#0ff");
+              grad.addColorStop(0.7, "#0ff8");
+              grad.addColorStop(1, "#012");
+              tilesRef.current.push({
+                id: nextTileIdRef.current++,
+                lane,
+                x,
+                y: 0,
+                width,
+                height,
+                speed,
+                gradient: grad,
+              });
+              lastGlobalSpawnRef.current = now;
+            }
           }
           pitchBufferRef.current = [];
         }
@@ -76,10 +106,9 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // Draw lanes
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
       ctx.lineWidth = 2;
-      const laneWidth = canvas.width / 4;
-      for (let i = 1; i < 4; i++) {
+      for (let i = 1; i < laneCount; i++) {
         ctx.beginPath();
         ctx.moveTo(i * laneWidth, 0);
         ctx.lineTo(i * laneWidth, canvas.height);
@@ -87,24 +116,16 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
       }
 
       // Update and draw tiles
-      ctx.fillStyle = "rgba(0, 255, 200, 0.8)";
-      const tileWidth = laneWidth - 20;
-      const tileHeight = 25; // Fixed height
-      const gap = 5;
-
       tilesRef.current = tilesRef.current.filter((tile) => {
         tile.y += tile.speed;
-        
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = "rgba(0, 255, 200, 0.5)";
-        ctx.fillRect(
-          tile.lane * laneWidth + 10,
-          tile.y,
-          tileWidth,
-          tileHeight - gap // Create visual gap
-        );
-        ctx.shadowBlur = 0;
-
+        ctx.save();
+        ctx.shadowBlur = 32;
+        ctx.shadowColor = "#0ff";
+        ctx.fillStyle = tile.gradient;
+        ctx.beginPath();
+        ctx.roundRect(tile.x, tile.y, tile.width, tile.height, 16);
+        ctx.fill();
+        ctx.restore();
         return tile.y < canvas.height;
       });
 

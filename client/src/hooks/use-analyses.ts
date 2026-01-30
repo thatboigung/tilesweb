@@ -1,33 +1,62 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type InsertAnalysis } from "@shared/routes";
 
-// Although the core logic is client-side, we might want to store history
-// This hook interacts with the backend routes defined in @shared/routes
+import { useState, useEffect, useCallback } from "react";
+
+export type Analysis = {
+  id: string;
+  fileName: string;
+  bpm: string;
+  timestamp?: string;
+};
+
+const STORAGE_KEY = "analysis_history";
+
+function getHistory(): Analysis[] {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (!raw) return [];
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(history: Analysis[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+}
+
 export function useAnalyses() {
-  return useQuery({
-    queryKey: [api.analyses.list.path],
-    queryFn: async () => {
-      const res = await fetch(api.analyses.list.path);
-      if (!res.ok) throw new Error("Failed to fetch analysis history");
-      return api.analyses.list.responses[200].parse(await res.json());
-    },
-  });
+  const [analyses, setAnalyses] = useState<Analysis[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    setAnalyses(getHistory());
+    setIsLoading(false);
+  }, []);
+
+  // Listen for changes from other tabs
+  useEffect(() => {
+    const handler = () => setAnalyses(getHistory());
+    window.addEventListener("storage", handler);
+    return () => window.removeEventListener("storage", handler);
+  }, []);
+
+  return { data: analyses, isLoading };
 }
 
 export function useCreateAnalysis() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (data: InsertAnalysis) => {
-      const res = await fetch(api.analyses.create.path, {
-        method: api.analyses.create.method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to save analysis");
-      return api.analyses.create.responses[201].parse(await res.json());
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [api.analyses.list.path] });
-    },
-  });
+  // Returns a mutate function to add a new analysis
+  const addAnalysis = useCallback((data: Omit<Analysis, "id" | "timestamp">) => {
+    const history = getHistory();
+    const newItem: Analysis = {
+      ...data,
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+    };
+    const updated = [...history, newItem];
+    saveHistory(updated);
+    // Trigger storage event for other tabs/components
+    window.dispatchEvent(new Event("storage"));
+  }, []);
+
+  return { mutate: addAnalysis };
 }
