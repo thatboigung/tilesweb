@@ -9,12 +9,22 @@ interface Tile {
   speed: number;
 }
 
-interface GameCanvasProps {
-  frequency: number;
-  isPlaying: boolean;
-  sensitivity: number;
-  complexity: number; // 0.1 to 0.3 (100ms to 300ms)
+interface Tile {
+  id: number;
+  lane: number;
+  xOffset: number;
+  y: number;
+  height: number;
+  color: string;
+  speed: number;
 }
+
+const LANE_COLORS = [
+  ["rgba(59, 130, 246, 0.8)", "rgba(37, 99, 235, 0.8)", "rgba(29, 78, 216, 0.8)"], // Lane 0: Blues
+  ["rgba(34, 197, 94, 0.8)", "rgba(22, 163, 74, 0.8)", "rgba(21, 128, 61, 0.8)"], // Lane 1: Greens
+  ["rgba(234, 179, 8, 0.8)", "rgba(202, 138, 4, 0.8)", "rgba(161, 98, 7, 0.8)"], // Lane 2: Yellows
+  ["rgba(239, 68, 68, 0.8)", "rgba(220, 38, 38, 0.8)", "rgba(185, 28, 28, 0.8)"], // Lane 3: Reds
+];
 
 export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -24,10 +34,18 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
   const nextTileIdRef = useRef<number>(0);
 
   const getLaneFromPitch = (freq: number) => {
-    if (freq < 250) return 0;
-    if (freq < 450) return 1;
-    if (freq < 700) return 2;
-    return 3;
+    let lane = 0;
+    if (freq < 250) lane = 0;
+    else if (freq < 450) lane = 1;
+    else if (freq < 700) lane = 2;
+    else lane = 3;
+
+    // Probabilistic Lane Shift (10% chance)
+    if (Math.random() < 0.1) {
+      const shift = Math.random() < 0.5 ? -1 : 1;
+      lane = Math.max(0, Math.min(3, lane + shift));
+    }
+    return lane;
   };
 
   useEffect(() => {
@@ -48,23 +66,30 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
       const now = performance.now();
       const windowSize = complexity * 1000;
 
-      // Add current frequency to buffer if it's valid
       if (frequency > 0) {
         pitchBufferRef.current.push(frequency);
       }
 
-      // Process sampling window
       if (now - lastWindowTimeRef.current >= windowSize) {
         if (pitchBufferRef.current.length > 0) {
           const avgFreq = pitchBufferRef.current.reduce((a, b) => a + b, 0) / pitchBufferRef.current.length;
           
-          // Only spawn if above sensitivity threshold (simplified here)
           if (avgFreq > 0) {
             const lane = getLaneFromPitch(avgFreq);
+            const laneWidth = canvas.width / 4;
+            const tileWidth = laneWidth - 30; // Leave room for jitter
+            const xOffset = Math.random() * (laneWidth - tileWidth);
+            const height = 40 + Math.random() * 40;
+            const colors = LANE_COLORS[lane];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+
             tilesRef.current.push({
               id: nextTileIdRef.current++,
               lane,
+              xOffset,
               y: 0,
+              height,
+              color,
               speed: 5,
             });
           }
@@ -75,7 +100,6 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw lanes
       ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
       ctx.lineWidth = 2;
       const laneWidth = canvas.width / 4;
@@ -86,26 +110,24 @@ export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: Ga
         ctx.stroke();
       }
 
-      // Update and draw tiles
-      ctx.fillStyle = "rgba(0, 255, 200, 0.8)";
-      const tileWidth = laneWidth - 20;
-      const tileHeight = 25; // Fixed height
+      const tileWidth = laneWidth - 30;
       const gap = 5;
 
       tilesRef.current = tilesRef.current.filter((tile) => {
         tile.y += tile.speed;
         
+        ctx.fillStyle = tile.color;
         ctx.shadowBlur = 15;
-        ctx.shadowColor = "rgba(0, 255, 200, 0.5)";
+        ctx.shadowColor = tile.color.replace("0.8", "0.5");
         ctx.fillRect(
-          tile.lane * laneWidth + 10,
+          tile.lane * laneWidth + tile.xOffset,
           tile.y,
           tileWidth,
-          tileHeight - gap // Create visual gap
+          tile.height - gap
         );
         ctx.shadowBlur = 0;
 
-        return tile.y < canvas.height;
+        return tile.y < canvas.height + tile.height;
       });
 
       animationFrameId = requestAnimationFrame(update);
