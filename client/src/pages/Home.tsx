@@ -20,6 +20,7 @@ export default function Home() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [sensitivity, setSensitivity] = useState(0.5);
+  const [complexity, setComplexity] = useState(0.15); // Sampling window size
   const [pitchData, setPitchData] = useState<{ frequency: number; note: string; clarity: number } | null>(null);
   const { toast } = useToast();
   const createAnalysis = useCreateAnalysis();
@@ -180,12 +181,27 @@ export default function Home() {
                          </div>
                          <div className="flex items-center gap-4 bg-card/50 border border-border p-2 rounded-lg">
                             <Settings2 className="w-4 h-4 text-muted-foreground" />
-                            <div className="w-24">
+                            <div className="flex flex-col gap-2 w-48">
+                               <div className="flex justify-between items-center px-1">
+                                  <span className="text-[10px] text-muted-foreground uppercase">Sensitivity</span>
+                                  <span className="text-[10px] text-primary font-mono">{Math.round(sensitivity * 100)}%</span>
+                               </div>
                                <Slider 
                                  value={[sensitivity]} 
                                  max={1} 
                                  step={0.01} 
                                  onValueChange={([v]) => setSensitivity(v)}
+                               />
+                               <div className="flex justify-between items-center px-1 mt-1">
+                                  <span className="text-[10px] text-muted-foreground uppercase">Complexity</span>
+                                  <span className="text-[10px] text-primary font-mono">{Math.round(complexity * 1000)}ms</span>
+                               </div>
+                               <Slider 
+                                 value={[complexity]} 
+                                 min={0.1}
+                                 max={0.3} 
+                                 step={0.01} 
+                                 onValueChange={([v]) => setComplexity(v)}
                                />
                             </div>
                          </div>
@@ -194,6 +210,7 @@ export default function Home() {
                         frequency={pitchData?.frequency || 0} 
                         isPlaying={isPlaying} 
                         sensitivity={sensitivity}
+                        complexity={complexity}
                       />
                    </div>
                 </div>

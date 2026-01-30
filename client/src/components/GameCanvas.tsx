@@ -13,12 +13,14 @@ interface GameCanvasProps {
   frequency: number;
   isPlaying: boolean;
   sensitivity: number;
+  complexity: number; // 0.1 to 0.3 (100ms to 300ms)
 }
 
-export function GameCanvas({ frequency, isPlaying, sensitivity }: GameCanvasProps) {
+export function GameCanvas({ frequency, isPlaying, sensitivity, complexity }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tilesRef = useRef<Tile[]>([]);
-  const lastSpawnTimeRef = useRef<number>(0);
+  const lastWindowTimeRef = useRef<number>(0);
+  const pitchBufferRef = useRef<number[]>([]);
   const nextTileIdRef = useRef<number>(0);
 
   const getLaneFromPitch = (freq: number) => {
@@ -31,6 +33,7 @@ export function GameCanvas({ frequency, isPlaying, sensitivity }: GameCanvasProp
   useEffect(() => {
     if (!isPlaying) {
       tilesRef.current = [];
+      pitchBufferRef.current = [];
       return;
     }
 
@@ -41,25 +44,33 @@ export function GameCanvas({ frequency, isPlaying, sensitivity }: GameCanvasProp
 
     let animationFrameId: number;
 
-    const spawnTile = (freq: number) => {
-      const now = performance.now();
-      if (now - lastSpawnTimeRef.current > 300) {
-        const lane = getLaneFromPitch(freq);
-        tilesRef.current.push({
-          id: nextTileIdRef.current++,
-          lane,
-          y: 0,
-          speed: 5,
-        });
-        lastSpawnTimeRef.current = now;
-      }
-    };
-
     const update = () => {
-      if (frequency > 0 && sensitivity > 0) {
-         // Sensitivity check - in a real app we'd use volume/magnitude 
-         // but here we filter by clarity/threshold provided by the parent
-         spawnTile(frequency);
+      const now = performance.now();
+      const windowSize = complexity * 1000;
+
+      // Add current frequency to buffer if it's valid
+      if (frequency > 0) {
+        pitchBufferRef.current.push(frequency);
+      }
+
+      // Process sampling window
+      if (now - lastWindowTimeRef.current >= windowSize) {
+        if (pitchBufferRef.current.length > 0) {
+          const avgFreq = pitchBufferRef.current.reduce((a, b) => a + b, 0) / pitchBufferRef.current.length;
+          
+          // Only spawn if above sensitivity threshold (simplified here)
+          if (avgFreq > 0) {
+            const lane = getLaneFromPitch(avgFreq);
+            tilesRef.current.push({
+              id: nextTileIdRef.current++,
+              lane,
+              y: 0,
+              speed: 5,
+            });
+          }
+          pitchBufferRef.current = [];
+        }
+        lastWindowTimeRef.current = now;
       }
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -78,7 +89,8 @@ export function GameCanvas({ frequency, isPlaying, sensitivity }: GameCanvasProp
       // Update and draw tiles
       ctx.fillStyle = "rgba(0, 255, 200, 0.8)";
       const tileWidth = laneWidth - 20;
-      const tileHeight = 20;
+      const tileHeight = 25; // Fixed height
+      const gap = 5;
 
       tilesRef.current = tilesRef.current.filter((tile) => {
         tile.y += tile.speed;
@@ -89,7 +101,7 @@ export function GameCanvas({ frequency, isPlaying, sensitivity }: GameCanvasProp
           tile.lane * laneWidth + 10,
           tile.y,
           tileWidth,
-          tileHeight
+          tileHeight - gap // Create visual gap
         );
         ctx.shadowBlur = 0;
 
@@ -104,7 +116,7 @@ export function GameCanvas({ frequency, isPlaying, sensitivity }: GameCanvasProp
     return () => {
       cancelAnimationFrame(animationFrameId);
     };
-  }, [isPlaying, frequency, sensitivity]);
+  }, [isPlaying, frequency, sensitivity, complexity]);
 
   return (
     <div className="space-y-4">
